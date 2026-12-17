@@ -1,6 +1,6 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const { run, update, badges } = require('./index')
+const { run, update, badges, selectImages } = require('./index')
 const env = { INPUT_USERNAME: 'example', INPUT_TOKEN: 'test', INPUT_SIZE: '80', INPUT_LIMIT: '1',
   GITHUB_API_URL: 'https://api.github.com', GITHUB_REPOSITORY: 'owner/repo' }
 const markers = '<!--START_SECTION:badges--><!--END_SECTION:badges-->'
@@ -10,15 +10,28 @@ function feed(page) {
       image_url: 'https://images.credly.com/images/a.png', issued_at_date: '2025-01-0' + page,
       badge_template: { name: 'Badge "' + page + '" & <test>' } }] }
 }
+function markdownResponse(options) {
+  const { text } = JSON.parse(options.body)
+  return [...text.matchAll(/alt="badge-(\d+)-(\d+)"/g)].map(([, i, j]) =>
+    `<img src="https://camo.githubusercontent.com/${i}/${j}" alt="badge-${i}-${j}">`).join('\n')
+}
 test('fetch all pages without credentials, limit after sorting, write once with SHA', async () => {
   let text = 'Intro\r\n' + markers + '\r\nTail'
   let writes = 0
-  async function api(url, options) {
+  async function api(url, options, format) {
     if (url.startsWith('https://www.credly.com/')) {
       assert.equal(options, undefined)
       return feed(Number(new URL(url).searchParams.get('page')))
     }
+    if (format === 'image') {
+      assert.equal(options, undefined)
+      return true
+    }
     assert.equal(options.headers.Authorization, 'Bearer test')
+    if (url === 'https://api.github.com/markdown') {
+      assert.equal(format, 'text')
+      return markdownResponse(options)
+    }
     if (url.endsWith('/readme')) return { path: 'README.md', type: 'file', sha: 'old',
       encoding: 'base64', content: Buffer.from(text).toString('base64') }
     assert.equal(url, 'https://api.github.com/repos/owner/repo/contents/README.md')
@@ -35,6 +48,51 @@ test('fetch all pages without credentials, limit after sorting, write once with 
   assert.equal(text.match(/<img/g).length, 1)
   assert.match(text, /width="80" height="80"/)
   assert.ok(text.startsWith('Intro\r\n') && text.endsWith('\r\nTail'))
+})
+test('select a working Credly variant and probe duplicate images only once', async () => {
+  const item = feed(1).data[0]
+  const calls = []
+  async function api(url, options, format) {
+    if (format === 'text') return markdownResponse(options)
+    assert.equal(options, undefined)
+    calls.push(url)
+    return url.endsWith('/0/3')
+  }
+  const result = await selectImages([item, item], api, env.GITHUB_API_URL, {})
+  assert.equal(result[0].image_url, 'https://images.credly.com/size/220x220/images/a.png')
+  assert.equal(result[1].image_url, result[0].image_url)
+  assert.equal(calls.length, 4)
+  assert.equal(item.image_url, 'https://images.credly.com/images/a.png')
+})
+test('preserve working originals and select variants independently', async () => {
+  const first = feed(1).data[0]
+  const second = { ...feed(2).data[0], image_url: 'https://images.credly.com/images/b.png' }
+  async function api(url, options, format) {
+    if (format === 'text') return markdownResponse(options)
+    return url.endsWith('/0/0') || url.endsWith('/1/1')
+  }
+  const result = await selectImages([first, second], api, env.GITHUB_API_URL, {})
+  assert.equal(result[0].image_url, first.image_url)
+  assert.equal(result[1].image_url, 'https://images.credly.com/size/80x80/images/b.png')
+})
+test('do not write the README if no image variant works', async () => {
+  let writes = 0
+  async function api(url, options, format) {
+    if (url.startsWith('https://www.credly.com/')) return feed(Number(new URL(url).searchParams.get('page')))
+    if (format === 'image') return false
+    if (format === 'text') return markdownResponse(options)
+    if (url.endsWith('/readme')) return { path: 'README.md', type: 'file', sha: 'old',
+      encoding: 'base64', content: Buffer.from(markers).toString('base64') }
+    writes++
+  }
+  await assert.rejects(run(env, api), /No working image/)
+  assert.equal(writes, 0)
+})
+test('reject incomplete or untrusted GitHub Markdown image responses', async () => {
+  const item = feed(1).data[0]
+  await assert.rejects(selectImages([item], () => '<img src="https://example.com/image" alt="badge-0-0">',
+    env.GITHUB_API_URL, {}), /Unexpected GitHub Markdown/)
+  await assert.rejects(selectImages([item], () => '', env.GITHUB_API_URL, {}), /Incomplete GitHub Markdown/)
 })
 test('reject missing, reversed and duplicate markers', () => {
   for (const text of ["", markers + markers, "<!--END_SECTION:badges--><!--START_SECTION:badges-->"])
@@ -88,4 +146,15 @@ test('retry GitHub throttling but stop on ordinary forbidden responses', async t
   fetch.mock.mockImplementationOnce(async () => new Response(null, { status: 403, headers: { 'Retry-After': '0' } }))
   await assert.rejects(request(url), /403/)
   assert.equal(fetch.mock.callCount(), 2)
+})
+test('image probes reject non-images and unavailable variants', async t => {
+  const fetch = t.mock.method(global, 'fetch', async () => new Response(null, { status: 400 }))
+  assert.equal(await request(url, {}, AbortSignal.timeout(1000), 'image'), false)
+  fetch.mock.mockImplementation(async () => new Response(null, { status: 504, headers: { 'Retry-After': '0' } }))
+  assert.equal(await request(url, {}, AbortSignal.timeout(1000), 'image'), false)
+  assert.equal(fetch.mock.callCount(), 4)
+  fetch.mock.mockImplementation(async () => new Response('not an image', { headers: { 'Content-Type': 'text/plain' } }))
+  assert.equal(await request(url, {}, AbortSignal.timeout(1000), 'image'), false)
+  fetch.mock.mockImplementation(async () => new Response('image', { headers: { 'Content-Type': 'image/png' } }))
+  assert.equal(await request(url, {}, AbortSignal.timeout(1000), 'image'), true)
 })

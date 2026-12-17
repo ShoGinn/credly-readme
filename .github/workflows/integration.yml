@@ -15,4 +15,16 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-      - run: node -e "require('./index').badges('scott-ginn').then(items => console.log(items.length))"
+      - run: |
+          node -e "
+            const { badges, selectImages, request } = require('./index')
+            const deadline = AbortSignal.timeout(60000)
+            const api = (url, options, format) => request(url, options, deadline, format)
+            const headers = { Authorization: 'Bearer ' + process.env.GITHUB_TOKEN, 'Content-Type': 'application/json' }
+            badges('scott-ginn', api)
+              .then(items => selectImages(items, api, process.env.GITHUB_API_URL, headers))
+              .then(items => console.log(items.length + ' badge images verified'))
+              .catch(error => { console.error(error.message); process.exitCode = 1 })
+          "
+        env:
+          GITHUB_TOKEN: ${{ github.token }}

@@ -2,9 +2,13 @@
 
 Show public Credly badges in your GitHub README. Each image links to its verification page. The action runs on Node.js 24 with no package dependencies or checkout step.
 
+The action checks each distinct image through GitHub's image proxy. If the original does not render, it tries Credly-hosted resized versions, without storing image files or using an additional third-party image service. The `size` input controls the displayed dimensions, not which source variant is selected.
+
 <a href="https://www.credly.com/badges/b496c8fb-f3db-45dd-becb-b2dfe01c28cb/public_url"><img src="https://images.credly.com/images/80d8a06a-c384-42bf-ad36-db81bce5adce/blob" alt="CompTIA Security+ ce Certification" width="80" height="80"></a>
 
 ## Setup
+
+GitHub Enterprise Server is not supported: image checks require GitHub.com's image proxy (`camo.githubusercontent.com`).
 
 Copy these two lines into your default branch README. Use exactly one pair. The action replaces everything between the literal markers, even in code blocks.
 
@@ -41,9 +45,15 @@ jobs:
 
 Use trusted workflows only. The action commits directly to the default branch, so branch rules must allow that write. For a fixed version replace `v1` with a reviewed full commit SHA from a release.
 
+For more frequent checks, replace the daily schedule with `17 */6 * * *` to run every six hours. GitHub may delay scheduled runs.
+
 ## Troubleshooting
 
-The action checks up to 100 pages within a 60-second network budget. Empty, incomplete or invalid feeds and ambiguous markers stop the update. Check your profile visibility and marker count. If you remove every badge, clear the section manually.
+The action checks up to 100 pages and the selected badge images within a 60-second network budget. Empty, incomplete or invalid feeds, unavailable images and ambiguous markers stop the update. Check your profile visibility and marker count. If you remove every badge, clear the section manually.
+
+Credly's resized images can expire or redirect to an unusable original, so a badge can break between runs. GitHub's image cache can also delay detection. Rerun the action to check other variants. If no variant works, the action reports an error and leaves the README unchanged.
+
+Image checking requires GitHub.com's Markdown API and image proxy, and adds network requests to the shared deadline. It checks the proxy's response and image content type, not the image's contents. A successful check does not guarantee future availability.
 
 Unchanged output creates no commit. If the README changes during a run, GitHub can reject the write. Check the current README before rerunning. The token goes only to GitHub.
 
