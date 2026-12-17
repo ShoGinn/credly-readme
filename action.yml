@@ -1,0 +1,18 @@
+name: Credly README Sync
+description: Sync public Credly badges into the current repository's README
+inputs:
+  username:
+    description: Credly profile slug
+    required: true
+  size:
+    description: Square image size in pixels
+    default: '80'
+  limit:
+    description: Newest badges to show (0 for all)
+    default: '0'
+  token:
+    description: GitHub token with contents write access
+    default: ${{ github.token }}
+runs:
+  using: node24
+  main: index.js
