@@ -11,7 +11,9 @@ on:
     types: [published]
 permissions:
   contents: write
-concurrency: release
+concurrency:
+  group: release
+  queue: max
 env:
   GH_REPO: ${{ github.repository }}
 jobs:
