@@ -29,6 +29,20 @@ jobs:
           node-version: 24
       - run: node --test
       - run: bash .github/scripts/test-sync-major.sh
+      - name: Mint publication token
+        id: publisher
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-workflows: write
+      - uses: googleapis/release-please-action@551209b7dd10cb61b2fbcdce28aa097d1e689759 # v5.0.3
+        with:
+          token: ${{ steps.publisher.outputs.token }}
+          release-type: simple
+          skip-github-pull-request: true
       - name: Mint release PR token
         id: app
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
@@ -41,6 +55,7 @@ jobs:
         with:
           token: ${{ steps.app.outputs.token }}
           release-type: simple
+          skip-github-release: true
   alias:
     if: >-
       (github.event_name == 'release' && !github.event.release.prerelease) ||

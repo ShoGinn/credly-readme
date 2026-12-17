@@ -59,6 +59,6 @@ Review the version, changelog and checks before merging the release PR. Merging 
 
 ### Major tag maintenance
 
-Install a dedicated private GitHub App only on this repository with Contents, Pull requests and Workflows read/write permissions. Disable webhooks. Set the Actions variable `RELEASE_APP_CLIENT_ID` and secret `RELEASE_APP_PRIVATE_KEY` (the full PEM). Release Please requests Contents and Pull requests access. The separate tag job requests Contents and Workflows access only for pending changes.
+Install a dedicated private GitHub App only on this repository with Contents, Pull requests and Workflows read/write permissions. Disable webhooks. Set the Actions variable `RELEASE_APP_CLIENT_ID` and secret `RELEASE_APP_PRIVATE_KEY` (the full PEM). Release PRs use Contents and Pull requests access. Publication also requests Workflows access so it can tag a release commit after workflow changes on main. The separate tag job requests Contents and Workflows access only for pending changes.
 
 To repair or verify an alias, run **Release** on main with the affected major tag, such as `v1`. This creates no draft. The job selects the highest published stable version in that major, skips matching tags and verifies any change. Exact version tags stay untouched.
