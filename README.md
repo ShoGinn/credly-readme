@@ -2,7 +2,7 @@
 
 Show your newest public Credly badges on GitHub. This Node.js 24 action has no package dependencies and needs no checkout.
 
-Add one pair of markers to your default branch README. The action owns everything between them.
+Add one pair of markers to your default branch README. The action replaces everything between the literal markers, even inside code blocks. Copy only the two comment lines below.
 
 ```md
 <!--START_SECTION:badges-->
