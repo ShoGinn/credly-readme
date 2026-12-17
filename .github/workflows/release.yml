@@ -1,63 +1,43 @@
 name: Release
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
     inputs:
-      bump:
-        description: Version increment (first release requires major)
-        required: true
-        type: choice
-        options: [patch, minor, major, sync]
       major_tag:
-        description: Major tag for sync only
+        description: Major tag to sync
+        required: true
         default: v1
         type: string
   release:
     types: [published]
 permissions:
-  contents: write
+  contents: read
 concurrency:
   group: release
   queue: max
-env:
-  GH_REPO: ${{ github.repository }}
 jobs:
-  draft:
-    if: github.event_name == 'workflow_dispatch' && inputs.bump != 'sync' && github.ref == 'refs/heads/main'
+  release:
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Mint release PR token
+        id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-issues: write
+      - uses: googleapis/release-please-action@551209b7dd10cb61b2fbcdce28aa097d1e689759 # v5.0.3
         with:
-          node-version: 24
-      - run: node --test
-      - name: Draft release from tested main
-        env:
-          GH_TOKEN: ${{ github.token }}
-          BUMP: ${{ inputs.bump }}
-        run: |
-          set -euo pipefail
-          releases=$(gh api --paginate 'repos/{owner}/{repo}/releases?per_page=100' --slurp)
-          jq -e 'all(.[][]; .draft == false)' <<< "$releases" >/dev/null || { echo "Resolve existing drafts first"; exit 1; }
-          previous=$(jq -r '.[][] | select(.prerelease == false) | .tag_name' <<< "$releases" | grep -Ex 'v[0-9]+\.[0-9]+\.[0-9]+' | sort -V | tail -1 || true)
-          if [[ -z "$previous" && "$BUMP" != major ]]; then exit 1; fi
-          IFS=. read -r major minor patch <<< "${previous#v}"
-          case "$BUMP" in
-            major) version="v$((major+1)).0.0" ;;
-            minor) version="v$major.$((minor+1)).0" ;;
-            patch) version="v$major.$minor.$((patch+1))" ;;
-            *) exit 1 ;;
-          esac
-          tags=$(gh api --paginate 'repos/{owner}/{repo}/tags?per_page=100' --jq '.[].name')
-          if grep -Fxq "$version" <<< "$tags"; then exit 1; fi
-          gh release create "$version" --draft --target "$GITHUB_SHA" --title "$version" --generate-notes
+          token: ${{ steps.app.outputs.token }}
+          release-type: simple
   alias:
-    permissions:
-      contents: read
     if: >-
       (github.event_name == 'release' && !github.event.release.prerelease) ||
-      (github.event_name == 'workflow_dispatch' && inputs.bump == 'sync' && github.ref == 'refs/heads/main')
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
