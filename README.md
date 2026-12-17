@@ -54,3 +54,9 @@ Run `node --test` with Node 24 and include a regression test for behavior change
 Maintainers run **Release** on main and select patch for fixes, minor for compatible additions or major for breaking changes (also for the first v1.0.0). Review the draft and target commit, select Marketplace publication and publish through GitHub. Published stable releases advance their major tag. Never reuse an exact version tag.
 
 [MIT](LICENSE). Independent project using an unofficial public feed that can change. No affiliation with Credly.
+
+### Major tag maintenance
+
+Install a dedicated private GitHub App only on this repository with Contents and Workflows read/write permissions. Disable webhooks. Set the Actions variable `RELEASE_APP_CLIENT_ID` and secret `RELEASE_APP_PRIVATE_KEY` (the full PEM). The release job requests a short-lived installation token only when a tag needs to change.
+
+To repair or verify an alias, run **Release** on main with **sync** and the affected major tag, such as `v1`. This creates no draft. The job selects the highest published stable version in that major, skips matching tags and verifies any change. Exact version tags stay untouched.

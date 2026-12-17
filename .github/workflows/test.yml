@@ -16,3 +16,4 @@ jobs:
         with:
           node-version: 24
       - run: node --test
+      - run: bash .github/scripts/test-sync-major.sh
