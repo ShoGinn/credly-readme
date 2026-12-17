@@ -83,3 +83,9 @@ test('invalid issue dates identify the source row', async () => {
   page.data[0].issued_at_date = '2026-02-30'
   await assert.rejects(badges('example', () => page), /Credly page 1, badge 1/)
 })
+test('retry GitHub throttling but stop on ordinary forbidden responses', async t => {
+  const fetch = t.mock.method(global, 'fetch', async () => new Response(null, { status: 403 }))
+  fetch.mock.mockImplementationOnce(async () => new Response(null, { status: 403, headers: { 'Retry-After': '0' } }))
+  await assert.rejects(request(url), /403/)
+  assert.equal(fetch.mock.callCount(), 2)
+})

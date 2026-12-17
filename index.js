@@ -16,9 +16,10 @@ async function request(url, options = {}, deadline = AbortSignal.timeout(60000))
       if (response.ok) return await response.json()
       await response.body?.cancel()
       const { status } = response
-      if (!retry || (status !== 429 && status < 500))
-        throw new Error(`HTTP ${status} from ${new URL(url).hostname}`)
       const after = response.headers.get('retry-after')
+      const throttled = status === 429 || (status === 403 && after && (/^\d+$/.test(after) || Number.isFinite(Date.parse(after))))
+      if (!retry || (!throttled && status < 500))
+        throw new Error(`HTTP ${status} from ${new URL(url).hostname}`)
       if (after) {
         const ms = /^\d+$/.test(after) ? Number(after) * 1000 : Date.parse(after) - Date.now()
         if (ms > 60000) throw new Error(`HTTP ${status}: Retry-After exceeds action deadline`)
