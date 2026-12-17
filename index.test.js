@@ -54,3 +54,32 @@ test('validate inputs', async () => {
   await assert.rejects(badges('../other'), /username/)
   await assert.rejects(run({ ...env, INPUT_LIMIT: '-1' }), /integer/)
 })
+
+const { request } = require('./index')
+const url = 'https://example.com/'
+test('retry rate-limited reads but never replay a write or retry a 404', async t => {
+  const fetch = t.mock.method(global, 'fetch', async () => Response.json({ ok: true }))
+  fetch.mock.mockImplementationOnce(async () => new Response(null, { status: 429, headers: { 'Retry-After': '0' } }))
+  assert.deepEqual(await request(url), { ok: true })
+  fetch.mock.mockImplementation(async () => new Response(null, { status: 503 }))
+  await assert.rejects(request(url, { method: 'PUT' }), /503/)
+  fetch.mock.mockImplementation(async () => new Response(null, { status: 404 }))
+  await assert.rejects(request(url), /404/)
+  assert.equal(fetch.mock.callCount(), 4)
+})
+test('retry timed out reads twice and stop', async t => {
+  const fetch = t.mock.method(global, 'fetch', async () => { throw new DOMException('timeout', 'TimeoutError') })
+  await assert.rejects(request(url), /timeout/)
+  assert.equal(fetch.mock.callCount(), 3)
+})
+test('overall deadline interrupts retry delays', async t => {
+  const fetch = t.mock.method(global, 'fetch', async () =>
+    new Response(null, { status: 429, headers: { 'Retry-After': '30' } }))
+  await assert.rejects(request(url, {}, AbortSignal.timeout(20)), { name: 'AbortError' })
+  assert.equal(fetch.mock.callCount(), 1)
+})
+test('invalid issue dates identify the source row', async () => {
+  const page = feed(1)
+  page.data[0].issued_at_date = '2026-02-30'
+  await assert.rejects(badges('example', () => page), /Credly page 1, badge 1/)
+})

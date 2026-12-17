@@ -1,0 +1,65 @@
+name: Release
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: Version increment (first release requires major)
+        required: true
+        type: choice
+        options: [patch, minor, major]
+  release:
+    types: [published]
+permissions:
+  contents: write
+concurrency: release
+env:
+  GH_REPO: ${{ github.repository }}
+jobs:
+  draft:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+      - run: node --test
+      - name: Draft release from tested main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUMP: ${{ inputs.bump }}
+        run: |
+          set -euo pipefail
+          releases=$(gh api --paginate 'repos/{owner}/{repo}/releases?per_page=100' --slurp)
+          jq -e 'all(.[][]; .draft == false)' <<< "$releases" >/dev/null || { echo "Resolve existing drafts first"; exit 1; }
+          previous=$(jq -r '.[][] | select(.prerelease == false) | .tag_name' <<< "$releases" | grep -Ex 'v[0-9]+\.[0-9]+\.[0-9]+' | sort -V | tail -1 || true)
+          if [[ -z "$previous" && "$BUMP" != major ]]; then exit 1; fi
+          IFS=. read -r major minor patch <<< "${previous#v}"
+          case "$BUMP" in
+            major) version="v$((major+1)).0.0" ;;
+            minor) version="v$major.$((minor+1)).0" ;;
+            patch) version="v$major.$minor.$((patch+1))" ;;
+            *) exit 1 ;;
+          esac
+          tags=$(gh api --paginate 'repos/{owner}/{repo}/tags?per_page=100' --jq '.[].name')
+          if grep -Fxq "$version" <<< "$tags"; then exit 1; fi
+          gh release create "$version" --draft --target "$GITHUB_SHA" --title "$version" --generate-notes
+  alias:
+    if: github.event_name == 'release' && !github.event.release.prerelease
+    runs-on: ubuntu-latest
+    steps:
+      - name: Point major tag at latest published stable version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          major=${TAG%%.*}
+          releases=$(gh api --paginate 'repos/{owner}/{repo}/releases?per_page=100' --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name')
+          latest=$(grep -Ex "$major\.[0-9]+\.[0-9]+" <<< "$releases" | sort -V | tail -1)
+          sha=$(gh api "repos/{owner}/{repo}/commits/$latest" --jq .sha)
+          gh api -X PATCH "repos/{owner}/{repo}/git/refs/tags/$major" -f sha="$sha" -F force=true ||
+            gh api -X POST 'repos/{owner}/{repo}/git/refs' -f ref="refs/tags/$major" -f sha="$sha"

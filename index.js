@@ -3,21 +3,35 @@
 const start = '<!--START_SECTION:badges-->'
 const end = '<!--END_SECTION:badges-->'
 
-async function request(url, options = {}) {
+const { setTimeout: sleep } = require('node:timers/promises')
+
+async function request(url, options = {}, deadline = AbortSignal.timeout(60000)) {
   for (let attempt = 0; ; attempt++) {
+    deadline.throwIfAborted()
+    const retry = !options.method && attempt < 2
+    let delay = 500 * 2 ** attempt
     try {
-      const response = await fetch(url, { ...options, redirect: 'error', signal: AbortSignal.timeout(15000) })
+      const signal = AbortSignal.any([deadline, AbortSignal.timeout(15000)])
+      const response = await fetch(url, { ...options, redirect: 'error', signal })
       if (response.ok) return await response.json()
-      if (response.status < 500 || options.method || attempt === 2)
-        throw new Error(`HTTP ${response.status} from ${new URL(url).hostname}`)
+      await response.body?.cancel()
+      const { status } = response
+      if (!retry || (status !== 429 && status < 500))
+        throw new Error(`HTTP ${status} from ${new URL(url).hostname}`)
+      const after = response.headers.get('retry-after')
+      if (after) {
+        const ms = /^\d+$/.test(after) ? Number(after) * 1000 : Date.parse(after) - Date.now()
+        if (ms > 60000) throw new Error(`HTTP ${status}: Retry-After exceeds action deadline`)
+        if (ms >= 0) delay = ms
+      }
     } catch (error) {
-      if (options.method || attempt === 2 || !(error instanceof TypeError || error.name === 'TimeoutError')) throw error
+      if (!retry || !(error instanceof TypeError || error.name === 'TimeoutError')) throw error
     }
-    await new Promise(resolve => setTimeout(resolve, 500 * 2 ** attempt))
+    await sleep(delay, undefined, { signal: deadline })
   }
 }
 
-async function badges(username, get = request) {
+async function badges(username, get = client()) {
   if (!/^[a-z0-9][a-z0-9._-]*$/i.test(username || '')) throw new Error('Invalid Credly username')
   const seen = new Map()
   let total, pages
@@ -29,15 +43,18 @@ async function badges(username, get = request) {
         !Array.isArray(data) || !data.length || m.current_page !== page ||
         m.count !== data.length || m.total_count !== total || m.total_pages !== pages)
       throw new Error('Empty or inconsistent Credly feed')
-    for (const b of data) {
+    for (const [index, b] of data.entries()) {
+      const location = `Credly page ${page}, badge ${index + 1}`
+      if (!b || b.public !== true || b.state !== 'accepted' || seen.has(b.id))
+        throw new Error(`${location}: missing, non-public, unaccepted or duplicate badge`)
       const name = b.badge_template?.name
-      if (b.public !== true || b.state !== 'accepted' || seen.has(b.id) ||
-          !/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(b.id) ||
+      if (!/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(b.id) ||
           !/^https:\/\/images\.credly\.com\/images\/[^\s\\]+$/.test(b.image_url) ||
           typeof name !== 'string' || !name.trim() ||
           !/^\d{4}-\d\d-\d\d$/.test(b.issued_at_date) ||
+          Number.isNaN(Date.parse(b.issued_at_date)) ||
           new Date(b.issued_at_date).toISOString().slice(0, 10) !== b.issued_at_date)
-        throw new Error('Invalid or duplicate Credly badge')
+        throw new Error(`${location}: invalid ID, image URL, name or issue date`)
       seen.set(b.id, b)
     }
     if (page === pages) break
@@ -61,7 +78,12 @@ function update(text, items, size, limit) {
   return [before + start, ...lines, end + rest.split(end)[1]].join(text.includes('\r\n') ? '\r\n' : '\n')
 }
 
-async function run(env, api = request) {
+function client() {
+  const deadline = AbortSignal.timeout(60000)
+  return (url, options) => request(url, options, deadline)
+}
+
+async function run(env, api = client()) {
   const size = Number(env.INPUT_SIZE)
   const limit = Number(env.INPUT_LIMIT)
   if (!Number.isSafeInteger(size) || size < 1 || !Number.isSafeInteger(limit) || limit < 0)
@@ -81,7 +103,7 @@ async function run(env, api = request) {
   console.log('README updated')
 }
 
-module.exports = { badges, update, run }
+module.exports = { badges, update, run, request }
 if (require.main === module) run(process.env).catch(error => {
   console.error(error.message)
   process.exitCode = 1

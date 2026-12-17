@@ -1,15 +1,19 @@
-# Credly README
+# Credly README Sync
 
-Show your newest public Credly badges on GitHub. This Node.js 24 action has no package dependencies and needs no checkout.
+Show public Credly badges in your GitHub README. Each image links to its verification page. The action runs on Node.js 24 with no package dependencies or checkout step.
 
-Add one pair of markers to your default branch README. The action replaces everything between the literal markers, even inside code blocks. Copy only the two comment lines below.
+<a href="https://www.credly.com/badges/b496c8fb-f3db-45dd-becb-b2dfe01c28cb/public_url"><img src="https://images.credly.com/images/80d8a06a-c384-42bf-ad36-db81bce5adce/blob" alt="CompTIA Security+ ce Certification" width="80" height="80"></a>
+
+## Setup
+
+Copy these two lines into your default branch README. Use exactly one pair. The action replaces everything between the literal markers, even in code blocks.
 
 ```md
 <!--START_SECTION:badges-->
 <!--END_SECTION:badges-->
 ```
 
-Save this workflow as `.github/workflows/badges.yml` after the action is available on main. Replace the username with the slug from your Credly profile URL. Pin the action to a reviewed commit SHA for production.
+Save this as `.github/workflows/badges.yml`. Replace `scott-ginn` with the slug from your public Credly profile. Run it once from Actions or wait for the daily schedule.
 
 ```yaml
 name: Sync badges
@@ -23,17 +27,30 @@ jobs:
   sync:
     runs-on: ubuntu-latest
     steps:
-      - uses: ShoGinn/credly-readme@main
+      - uses: ShoGinn/credly-readme@v1
         with:
           username: scott-ginn
-          size: 80
-          limit: 0
 ```
 
-Size is in pixels. Zero limit includes all public accepted badges, including expired ones. A positive limit selects the newest by issue date. The optional token defaults to the workflow token.
+| Input | Default | Meaning |
+| --- | --- | --- |
+| username | Required | Credly profile slug |
+| size | 80 | Square image width and height in pixels |
+| limit | 0 | All public accepted badges, including expired ones. Use a positive integer for the newest N by issue date. |
+| token | github.token | Token with contents write access to the current repository |
 
-The action writes directly to the current repository’s default branch using the README’s current file SHA. Branch rules must permit that write. Identical output creates no commit. Use trusted workflows only.
+Use trusted workflows only. The action commits directly to the default branch, so branch rules must allow that write. For a fixed version replace `v1` with a reviewed full commit SHA from a release.
 
-Credly’s public JSON feed is unofficial and can change. The action reads up to 100 pages and fails without writing on empty, incomplete or invalid results, or ambiguous markers. If you intentionally remove all badges, clear the section manually.
+## Troubleshooting
 
-Run `node --test` on Node 24 for offline tests.
+The action checks up to 100 pages within a 60-second network budget. Empty, incomplete or invalid feeds and ambiguous markers stop the update. Check your profile visibility and marker count. If you remove every badge, clear the section manually.
+
+Unchanged output creates no commit. If the README changes during a run, GitHub can reject the write. Check the current README before rerunning. The token goes only to GitHub.
+
+## Contributing and releases
+
+Run `node --test` with Node 24 and include a regression test for behavior changes. The weekly Credly feed check reads the public example profile without updating a README.
+
+Maintainers run **Release** on main and select patch for fixes, minor for compatible additions or major for breaking changes (also for the first v1.0.0). Review the draft and target commit, select Marketplace publication and publish through GitHub. Published stable releases advance their major tag. Never reuse an exact version tag.
+
+[MIT](LICENSE). Independent project using an unofficial public feed that can change. No affiliation with Credly.

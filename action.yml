@@ -16,3 +16,7 @@ inputs:
 runs:
   using: node24
   main: index.js
+author: ShoGinn
+branding:
+  icon: award
+  color: blue
