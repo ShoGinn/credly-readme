@@ -7,7 +7,7 @@ const markers = '<!--START_SECTION:badges--><!--END_SECTION:badges-->'
 function feed(page) {
   return { metadata: { count: 1, total_count: 2, current_page: page, total_pages: 2 },
     data: [{ id: '11111111-1111-1111-1111-11111111111' + page, public: true, state: 'accepted',
-      image_url: 'https://images.credly.com/images/a.png', issued_at_date: '2025-01-0' + page,
+      image_url: 'https://images.credly.com/images/badge-' + page + '.png', issued_at_date: '2025-01-0' + page,
       badge_template: { name: 'Badge "' + page + '" & <test>' } }] }
 }
 test('fetch all pages without credentials, limit after sorting, write once with SHA', async () => {
@@ -32,8 +32,15 @@ test('fetch all pages without credentials, limit after sorting, write once with 
   await run(env, api)
   assert.equal(writes, 1)
   assert.match(text, /Badge &quot;2&quot; &amp; &lt;test&gt;/)
-  assert.equal(text.match(/<img/g).length, 1)
-  assert.match(text, /width="80" height="80"/)
+  assert.equal(text.match(/<img(?=\s|\/?>)/g).length, 1)
+  const newest = feed(2).data[0]
+  const badgeLink = text.match(/<a(\s[^>]*)>\s*<img(\s[^>]*)>\s*<\/a>/)
+  assert.ok(badgeLink, 'Expected the badge image inside its verification link')
+  assert.equal(badgeLink[2].match(/\ssrc\s*=\s*"([^"]+)"/)?.[1], newest.image_url)
+  assert.equal(badgeLink[1].match(/\shref\s*=\s*"([^"]+)"/)?.[1],
+    `https://www.credly.com/badges/${newest.id}/public_url`)
+  assert.match(badgeLink[2], /\swidth\s*=\s*"80"/)
+  assert.match(badgeLink[2], /\sheight\s*=\s*"80"/)
   assert.ok(text.startsWith('Intro\r\n') && text.endsWith('\r\nTail'))
 })
 test('reject missing, reversed and duplicate markers', () => {
@@ -57,6 +64,26 @@ test('validate inputs', async () => {
 
 const { request } = require('./index')
 const url = 'https://example.com/'
+test('surface a stale README SHA conflict without another write or a success message', async t => {
+  const log = t.mock.method(console, 'log', () => {})
+  const writes = []
+  t.mock.method(global, 'fetch', async (target, options) => {
+    if (target.startsWith('https://www.credly.com/'))
+      return Response.json(feed(Number(new URL(target).searchParams.get('page'))))
+    if (target.endsWith('/readme')) return Response.json({
+      path: 'README.md', type: 'file', sha: 'stale', encoding: 'base64',
+      content: Buffer.from(markers).toString('base64')
+    })
+    assert.equal(target, 'https://api.github.com/repos/owner/repo/contents/README.md')
+    assert.equal(options.method, 'PUT')
+    writes.push(JSON.parse(options.body).sha)
+    return Response.json({ message: 'README changed concurrently' }, { status: 409 })
+  })
+  await assert.rejects(run(env), /HTTP 409/)
+  assert.deepEqual(writes, ['stale'])
+  assert.ok(!log.mock.calls.some(({ arguments: args }) => args.includes('README updated')))
+})
+
 test('retry rate-limited reads but never replay a write or retry a 404', async t => {
   const fetch = t.mock.method(global, 'fetch', async () => Response.json({ ok: true }))
   fetch.mock.mockImplementationOnce(async () => new Response(null, { status: 429, headers: { 'Retry-After': '0' } }))
