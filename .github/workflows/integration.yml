@@ -15,4 +15,26 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-      - run: node -e "require('./index').badges('scott-ginn').then(items => console.log(items.length))"
+      - run: |
+          node -e "
+            const assert = require('node:assert/strict')
+            const { badges, selectImages, request } = require('./index')
+            const image_url = 'https://images.credly.com/images/49292429-4a1c-4b8e-bec1-31938002522f/Vault_20Technical_20Sales_20Intermediate.png'
+            const headers = { Authorization: 'Bearer ' + process.env.GITHUB_TOKEN, 'Content-Type': 'application/json' }
+            badges('scott-ginn')
+              .then(async items => {
+                console.log(items.length + ' Credly badges validated')
+                const deadline = AbortSignal.timeout(10000)
+                let verified = false
+                const api = async (url, options, format) => {
+                  const result = await request(url, options, deadline, format)
+                  if (format === 'image' && result) verified = true
+                  return result
+                }
+                await selectImages([{ image_url }], api, process.env.GITHUB_API_URL, headers)
+                assert.ok(verified, 'Camo could not serve the Vault badge or any fallback')
+              })
+              .catch(error => { console.error(error.message); process.exitCode = 1 })
+          "
+        env:
+          GITHUB_TOKEN: ${{ github.token }}

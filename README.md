@@ -37,13 +37,18 @@ jobs:
 | username | Required | Credly profile slug |
 | size | 80 | Square image width and height in pixels |
 | limit | 0 | All public accepted badges, including expired ones. Use a positive integer for the newest N by issue date. |
+| image-fallback | false | On GitHub.com, try resized Credly URLs when the original is unavailable through GitHub’s image proxy. |
 | token | github.token | Token with contents write access to the current repository |
 
 Use trusted workflows only. The action commits directly to the default branch, so branch rules must allow that write. For a fixed version replace `v1` with a reviewed full commit SHA from a release.
 
 ## Troubleshooting
 
-The action checks up to 100 pages within a 60-second network budget. Empty, incomplete or invalid feeds and ambiguous markers stop the update. Check your profile visibility and marker count. If you remove every badge, clear the section manually.
+The action checks up to 100 pages within a 60-second network budget. Empty, incomplete or invalid feeds and ambiguous markers stop the update. If you remove every badge, clear the section manually.
+
+For badges that load on Credly but appear broken on GitHub.com, add `image-fallback: 'true'` under `with`. Some originals, such as the [Vault Technical Sales Intermediate badge](https://www.credly.com/badges/c5ff3a65-945a-444a-8dd3-48a61c0e377d/public_url), are served as generic binary data and rejected by GitHub's image proxy. The action prefers the original and tries Credly-hosted resized images when needed. The `size` input still controls display dimensions. GitHub Enterprise Server uses original URLs.
+
+Image checks have up to ten seconds and leave time for the README write. If the proxy, Markdown API, or all candidates for a badge fail, the action warns, keeps a recognized existing variant or the original URL, and continues the sync. The checks verify image delivery and content type. Resized artwork can differ in appearance, and proxy caching can affect results.
 
 Unchanged output creates no commit. If the README changes during a run, GitHub can reject the write. Check the current README before rerunning. The token goes only to GitHub.
 

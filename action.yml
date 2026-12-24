@@ -10,6 +10,9 @@ inputs:
   limit:
     description: Newest badges to show (0 for all)
     default: '0'
+  image-fallback:
+    description: Check GitHub.com image delivery and try resized Credly variants
+    default: 'false'
   token:
     description: GitHub token with contents write access
     default: ${{ github.token }}
